@@ -165,6 +165,9 @@ h3{font-size:15px;color:#ffe24a;text-transform:uppercase}
 .bracket .p{border-radius:0;background:#0f1730;border:1px solid #a9b8e055;font-size:18px}
 .bracket .p.yo{outline:2px solid #ffe24a}
 .padfoco{outline:3px solid #ffe24a!important;outline-offset:2px;box-shadow:0 0 0 6px #ffe24a55!important}
+/* los botones .btn van recortados (clip-path): el marco tiene que ir por dentro para que se vea */
+.btn.padfoco{outline:3px solid #fff!important;outline-offset:-3px;box-shadow:inset 0 0 0 4px #fff,inset 0 0 24px #ffe24a88!important;filter:brightness(1.2)}
+.btn.prim.padfoco{outline-color:#0b1020!important;box-shadow:inset 0 0 0 4px #0b1020,inset 0 0 0 6px #fff!important}
 .tabla{width:100%;border-collapse:collapse;font-size:15px}.tabla th{color:#a9b8e0;font-weight:400;font-size:12px;padding:4px 2px;text-align:center}
 .tabla td{padding:5px 2px;text-align:center;border-bottom:1px dashed #a9b8e033}.tabla td.eqn{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
 .tabla tr.yo td{background:#ffe24a22;color:#ffe24a}.tabla tr.lider td:first-child{color:#ffe24a}.tabla td.pts{font-weight:800;color:#fff}
@@ -449,7 +452,7 @@ const PARADAS=['Muralla de Zamora','Mano de la Colegiata','Guardián del Alcáza
 
 // ===================== equipos =====================
 function prepararEquipo(t,mia){
-  const js=t.j.map(p=>({...p,hp:100,oscuro:p.os===1}));
+  const js=t.j.map(p=>({...p,hp:100,oscuro:p.os===1,nat:p.p}));
   const vest=mia?vestDe(t.id):null;
   const out=js.filter(p=>p.p!=='POR').sort((a,b)=>b.m-a.m);
   const sis=(t.sistema||'4-4-2').split('-').map(Number);
@@ -604,8 +607,24 @@ function toastMenu(m){const d=document.createElement('div');d.textContent=m;d.st
 const MAX_CAMBIOS=3;
 function prepararBanquillo(X){
   const nombres=new Set(X.xi.map(p=>p.n));
-  X.banco=X.t.j.filter(p=>!nombres.has(p.n)).map(p=>({...p,hp:100,oscuro:p.os===1}));
+  X.banco=X.t.j.filter(p=>!nombres.has(p.n)).map(p=>({...p,hp:100,oscuro:p.os===1,nat:p.p}));
   X.cambios=0;
+}
+// cambiar el sistema en pleno partido (pausa o descanso): se recolocan los jugadores del campo
+function cambiarSistema(X,sis){
+  const campo=X.xi.filter(p=>p!==X.por&&p.p!=='POR'),n=campo.length;
+  let [nd,...r]=sis.split('-').map(Number);let ndl=r[r.length-1],nm=10-nd-ndl;
+  // con expulsados faltan jugadores: se quitan primero del centro del campo
+  const Q={DEF:nd,MED:nm,DEL:ndl};let sobra=10-n;
+  while(sobra>0){const k=Q.MED>2?'MED':Q.DEL>1?'DEL':'DEF';if(Q[k]>0){Q[k]--;sobra--}else break}
+  const ord=['DEF','MED','DEL'],nat=p=>p.nat&&p.nat!=='POR'?p.nat:p.p,L={DEF:[],MED:[],DEL:[]},libres=new Set(campo);
+  // 1) cada uno a su puesto natural, los mejores primero
+  for(const k of ord){const c=[...libres].filter(p=>nat(p)===k).sort((a,b)=>b.m-a.m).slice(0,Q[k]);c.forEach(p=>{L[k].push(p);libres.delete(p)})}
+  // 2) los que sobran, a la línea libre más cercana a su puesto
+  for(const p of [...libres].sort((a,b)=>b.m-a.m)){const i=ord.indexOf(nat(p));const opts=ord.filter(k=>L[k].length<Q[k]).sort((a,b)=>Math.abs(ord.indexOf(a)-i)-Math.abs(ord.indexOf(b)-i));
+    const k=opts[0]||'MED';L[k].push(p);libres.delete(p)}
+  for(const k of ord)L[k].forEach(p=>p.p=k);
+  X.def=L.DEF;X.med=L.MED;X.del=L.DEL;X.xi=[X.por,...L.DEF,...L.MED,...L.DEL].filter(Boolean);X.sistema=sis;
 }
 function hacerCambio(X,sale,entra){
   const nuevo=Object.assign(entra,{p:sale.p,side:sale.side,team:X,dir:sale.dir,x:sale.x,y:sale.y,vx:0,vy:0,fx:sale.dir,fy:0,stun:0,slide:0,burst:0,inv:0,run:0,ai:0,tk:0,hold:0});
@@ -644,7 +663,7 @@ function menuPausa(){
   ovOn(`<div style="position:absolute;inset:0;background:#000c"></div><div class="barras" style="position:relative;width:100%;max-width:400px;text-align:center">
    <h2 style="margin:0 0 4px">Pausa · ${G.sc[0]} - ${G.sc[1]}</h2><div class="mut" style="margin-bottom:10px">Minuto ${minuto()}' · ${T.ic} ${T.n}${cans?` · <span style="color:#f29a3b">${cans} cansado${cans>1?'s':''}</span>`:''}</div>
    <button class="btn prim" onclick="event.stopPropagation();_res()">▶ Reanudar</button>
-   <button class="btn" onclick="event.stopPropagation();_camb()">🔄 Cambios y táctica<small>Cambios hechos: ${G.A.cambios}/${MAX_CAMBIOS}</small></button>
+   <button class="btn" onclick="event.stopPropagation();_camb()">🔄 Cambios, sistema y táctica<small>Sistema ${G.A.sistema} · Cambios hechos: ${G.A.cambios}/${MAX_CAMBIOS}</small></button>
    <button class="btn" onclick="event.stopPropagation();_aband()">✖ Abandonar el partido</button></div>`,null,false);
 }
 function cambiosDescanso(pausa,sel){
@@ -659,6 +678,7 @@ function pintaCambios(){
   $('#ov').innerHTML=`<div style="position:absolute;inset:0;background:#0b1220f5"></div><div style="position:relative;width:100%;max-width:520px;height:100%;overflow:auto;padding:14px 12px 30px">
     <div class="card" style="text-align:center"><h2 style="margin:0">${CAMB.pausa?'Pausa · minuto '+minuto()+"'":'Descanso'} · ${G.sc[0]} - ${G.sc[1]}</h2><div class="mut">Cambios: ${X.cambios}/${MAX_CAMBIOS}${quedan?' · toca un titular y luego un suplente':' · no te quedan cambios'}</div></div>
     <div class="card"><h3>Táctica</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${Object.entries(TACT).map(([k,T])=>`<button class="btn" style="margin:0;padding:8px 6px;font-size:13px;${tactDe(X)===k?'background:#ffe24a;color:#111':''}" onclick="ponTactica('A','${k}');pintaCambios()">${T.ic} ${T.n}</button>`).join('')}</div><div class="mut" style="font-size:12px;margin-top:6px">${TACT[tactDe(X)].d}</div></div>
+    <div class="card"><h3>Sistema</h3><div class="seg" style="flex-wrap:wrap">${SISTEMAS.map(s=>`<button class="${X.sistema===s?'on':''}" style="min-width:30%" onclick="cambiarSistema(G.A,'${s}');CAMB.sel=null;pintaCambios()">${s}</button>`).join('')}</div><div class="mut" style="font-size:12px;margin-top:6px">Los jugadores se recolocan solos: cada uno va a su puesto y los que sobran, a la línea más cercana.</div></div>
     <div class="card"><h3>En el campo</h3>${X.xi.map((p,i)=>fila(p,i,true)).join('')}</div>
     <div class="card"><h3>Banquillo</h3>${X.banco.map((p,i)=>fila(p,i,false)).join('')}</div>
     <button class="btn prim" onclick="CAMB.res()">${CAMB.pausa?'▶ Volver al partido':'▶ Segunda parte'}</button></div>`;
@@ -712,7 +732,7 @@ function romperRed(gx,el){
 // ===================== estado global =====================
 let G=null,COPA=leer('leyendas_copa'),DUR=leer('leyendas_dur')||4;if(DUR!==2&&DUR!==4)DUR=4;
 // ===================== dificultad =====================
-const DIFS={facil:{n:'Fácil',v:.82,agr:.55,tk:.42,gk:-8,esp:.4,cd:1.9,chas:0,adiv:.18,por:14},normal:{n:'Normal',v:1,agr:.95,tk:.8,gk:2,esp:.95,cd:1.05,chas:0,adiv:.36,por:6},dificil:{n:'Difícil',v:1.1,agr:1.3,tk:1.05,gk:7,esp:1.3,cd:.8,chas:0,adiv:.5,por:1},leyenda:{n:'Leyenda',v:1.2,agr:1.6,tk:1.3,gk:13,esp:1.8,cd:.6,chas:1,adiv:.6,por:-3}};
+const DIFS={facil:{n:'Fácil',v:.82,agr:.55,tk:.42,gk:-8,esp:.4,cd:1.9,chas:0,adiv:.18,por:14},normal:{n:'Normal',v:1.03,agr:1.04,tk:.87,gk:3,esp:1.02,cd:.98,chas:0,adiv:.39,por:5},dificil:{n:'Difícil',v:1.1,agr:1.3,tk:1.05,gk:7,esp:1.3,cd:.8,chas:0,adiv:.5,por:1},leyenda:{n:'Leyenda',v:1.2,agr:1.6,tk:1.3,gk:13,esp:1.8,cd:.6,chas:1,adiv:.6,por:-3}};
 let DIF=leer('leyendas_dif')||'normal';if(!DIFS[DIF])DIF='normal';
 const DF=()=>DIFS[G&&G.dos?'normal':DIF];
 // ===================== balón parado: saques de banda, córners, faltas y tarjetas =====================
@@ -1167,7 +1187,7 @@ const TUTO=[
     <p>Si dos de los tuyos rodean al rival sale <b>¡OCASIÓN!</b>: pulsa ${bt('esp')} para hacer una encerrona.</p>
     <p>Cuando el rival tira un especial, <b>pulsa PARAR muy rápido</b> para que tu portero lo detenga.</p>`},
   {ic:'🔥',t:'Energía y remontadas',h:()=>`<p>La <b>barra amarilla</b> es la energía. Correr, el turbo y las técnicas la gastan, y con poca energía tus jugadores rinden peor.</p>
-    <p>Con <b>❚❚ pausa</b> puedes hacer <b>cambios</b> y elegir <b>táctica</b>.</p>
+    <p>Con <b>❚❚ pausa</b> y en el descanso puedes hacer <b>cambios</b>, cambiar el <b>sistema</b> (4-4-2, 4-3-3…) y elegir <b>táctica</b>.</p>
     <p>Si vas <b>perdiendo de 2 goles</b>, se carga el <b>🔥 Espíritu de leyenda</b>: tu equipo recupera toda la energía y durante un rato corre y chuta más. Solo una vez por partido.</p>
     <p class="mut" style="font-size:13px">Cada partido trae un <b>reto</b> con medalla, y el clima puede cambiar a mitad del partido. ¡Suerte, leyenda!</p>`}
 ];
@@ -3500,6 +3520,7 @@ function padsSeguros(){try{if(!navigator.getGamepads)return [];return [...naviga
 function nombrePad(id){id=id||'';return /xbox|xinput|045e/i.test(id)?'Xbox':/dualsense|dualshock|playstation|054c|sony/i.test(id)?'PlayStation':/nintendo|switch|057e/i.test(id)?'Nintendo':(id.split('(')[0].trim()||'Mando')}
 window.addEventListener('gamepadconnected',e=>{try{toast('🎮 Mando conectado: '+nombrePad(e.gamepad.id),'#fff')}catch(_){}});
 window.addEventListener('gamepaddisconnected',e=>{try{toast('🎮 Mando desconectado','#fff')}catch(_){}});
+
 function leerMando(){
   const ps=padsSeguros();
   if(!ps.length){inpA.pad=false;inpB.pad=false;return}
